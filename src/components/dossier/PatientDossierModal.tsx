@@ -431,7 +431,7 @@ export function PatientDossierModal({ patient, onClose, readOnly = false }: Pati
                               : "bg-amber-light text-amber-alert border-amber-border font-medium"
                           }`}
                         >
-                          {lo.status === "completed" ? "Report Validated" : "Pending Specimen"}
+                          {lo.status === "completed" ? "Report Validated" : lo.resultFindings || lo.quantitativeValue || lo.scientistComments ? "Results Added · Validation Pending" : "Pending Specimen"}
                         </span>
                       </div>
 
@@ -439,7 +439,7 @@ export function PatientDossierModal({ patient, onClose, readOnly = false }: Pati
                         Ordered by: <strong>{lo.doctorName}</strong> &bull; Indication: {lo.clinicalIndication}
                       </div>
 
-                      {lo.status === "completed" ? (
+                      {lo.status === "completed" || lo.resultFindings || lo.quantitativeValue || lo.scientistComments ? (
                         <div className="p-3 bg-paper-warm border border-paper-border space-y-2">
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             <div>
@@ -472,8 +472,8 @@ export function PatientDossierModal({ patient, onClose, readOnly = false }: Pati
                             </div>
                           )}
                           <div className="text-[10px] font-mono text-charcoal-subtle pt-1 border-t border-paper-border">
-                            Validated by: <strong>{lo.scientistName}</strong> &bull;{" "}
-                            {new Date(lo.timestampCompleted || "").toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                            {lo.status === "completed" ? "Validated" : "Added"} by: <strong>{lo.scientistName || "MLS"}</strong> &bull;{" "}
+                            {new Date(lo.timestampCompleted || lo.timestampResultAdded || "").toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                           </div>
                         </div>
                       ) : (
@@ -525,7 +525,7 @@ export function PatientDossierModal({ patient, onClose, readOnly = false }: Pati
                         Ordered by: <strong>{ro.doctorName}</strong> &bull; Indication: {ro.indication}
                       </div>
 
-                      {ro.status === "completed" ? (
+                      {ro.status === "completed" || ro.findingsReport || ro.impression ? (
                         <div className="p-3 bg-paper-warm border border-paper-border space-y-2">
                           <div>
                             <span className="text-[10px] font-mono uppercase text-charcoal-muted block">
@@ -544,7 +544,8 @@ export function PatientDossierModal({ patient, onClose, readOnly = false }: Pati
                             </p>
                           </div>
                           <div className="text-[10px] font-mono text-charcoal-subtle pt-1 border-t border-paper-border">
-                            Radiographer: <strong>{ro.radiographerName}</strong>
+                            {ro.status === "completed" ? "Reported by" : "Added by"}: <strong>{ro.radiographerName || "Radiology"}</strong>
+                            {ro.timestampCompleted || ro.timestampResultAdded ? ` · ${new Date(ro.timestampCompleted || ro.timestampResultAdded || "").toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}
                           </div>
                         </div>
                       ) : (

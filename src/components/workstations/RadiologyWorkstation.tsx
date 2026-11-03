@@ -16,7 +16,7 @@ export function RadiologyWorkstation({
   onOpenDossier,
   onOpenTransfer,
 }: RadiologyWorkstationProps) {
-  const { patients, completeRadiologyOrder } = useEMR();
+  const { patients, completeRadiologyOrder, saveRadiologyOrderDraft } = useEMR();
 
   // Imaging orders have their own queue and do not wait for laboratory work to finish.
   const radQueue = patients.filter((p) => p.radiologyOrders.some((order) => order.status !== "completed"));
@@ -53,6 +53,7 @@ export function RadiologyWorkstation({
     "Diagnostic imaging study finalized; radiological report routed back to Physician."
   );
   const [submitting, setSubmitting] = useState(false);
+  const [saveMessage, setSaveMessage] = useState("");
 
   const activeOrder = selectedPatient?.radiologyOrders.find((ro) => ro.id === selectedOrderId);
 
@@ -75,6 +76,13 @@ export function RadiologyWorkstation({
 
   const handleSelectOrder = (order: RadiologyOrder) => {
     setSelectedOrderId(order.id);
+    if (order.findingsReport || order.impression) {
+      setFindings(order.findingsReport || "");
+      setImpression(order.impression || "");
+      setSaveMessage("");
+      return;
+    }
+    setSaveMessage("");
     if (order.studyType.includes("Chest")) {
       setFindings(
         "Lungs: Bilateral lung fields show prominent bronchovascular markings with mild peribronchial cuffing. No lobar consolidation, pneumothorax, or pleural effusion noted.\nHeart: Cardiac silhouette is mildly enlarged with CTR ~0.54. Aortic arch is intact.\nBony Cage: Visualized thoracic cage and ribs appear intact."
@@ -91,12 +99,25 @@ export function RadiologyWorkstation({
     }
   };
 
+  const handleSaveRadiologyDraft = async () => {
+    if (!selectedPatient || !selectedOrderId) return;
+    setSubmitting(true);
+    const saved = await saveRadiologyOrderDraft(
+      selectedPatient.id,
+      selectedOrderId,
+      findings,
+      impression
+    );
+    setSubmitting(false);
+    setSaveMessage(saved ? "Report added to the patient record. The study remains in the Radiology queue." : "The report could not be added. Your entries are still here; try again.");
+  };
+
   const handleCompleteRad = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedPatient || !selectedOrderId) return;
 
     setSubmitting(true);
-    await completeRadiologyOrder(
+    const saved = await completeRadiologyOrder(
       selectedPatient.id,
       selectedOrderId,
       findings,
@@ -105,11 +126,16 @@ export function RadiologyWorkstation({
       routingReason
     );
     setSubmitting(false);
+    if (!saved) {
+      setSaveMessage("Could not publish the report. Your entries are still here; try again.");
+      return;
+    }
 
     // Report sent: clear the form and the screen
     resetForm();
     setSelectedPatientId("");
     setMobileView("queue");
+    setSaveMessage("");
   };
 
   return (
@@ -368,6 +394,15 @@ export function RadiologyWorkstation({
                   </div>
 
                   <div className="flex justify-end pt-2 border-t border-paper-border">
+                    {saveMessage && <p role="status" className="mr-auto self-center text-[11px] text-charcoal-muted">{saveMessage}</p>}
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => void handleSaveRadiologyDraft()}
+                      className="px-4 py-2.5 bg-white hover:bg-paper-warm text-charcoal text-xs font-semibold border border-paper-border disabled:opacity-50"
+                    >
+                      {submitting ? "Adding..." : "Add Report to Record"}
+                    </button>
                     <button
                       type="submit"
                       disabled={submitting}

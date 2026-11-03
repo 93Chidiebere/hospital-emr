@@ -16,7 +16,7 @@ export function LabWorkstation({
   onOpenDossier,
   onOpenTransfer,
 }: LabWorkstationProps) {
-  const { patients, completeLabOrder, activeStaffName } = useEMR();
+  const { patients, completeLabOrder, saveLabOrderDraft, activeStaffName } = useEMR();
 
   // Each test is queued independently, even when the patient is also waiting at another service.
   const labQueue = patients.filter((p) => p.labOrders.some((order) => order.status !== "completed"));
@@ -56,6 +56,7 @@ export function LabWorkstation({
     "Laboratory test completed & validated; patient results routed back to Physician."
   );
   const [submitting, setSubmitting] = useState(false);
+  const [saveMessage, setSaveMessage] = useState("");
 
   const activeOrder = selectedPatient?.labOrders.find((lo) => lo.id === selectedOrderId);
 
@@ -81,6 +82,15 @@ export function LabWorkstation({
   // Auto populate typical test suggestions
   const handleSelectOrder = (order: LabOrder) => {
     setSelectedOrderId(order.id);
+    if (order.resultFindings || order.quantitativeValue || order.referenceRange || order.scientistComments) {
+      setFindings(order.resultFindings || "");
+      setQuantitative(order.quantitativeValue || "");
+      setRefRange(order.referenceRange || "");
+      setComments(order.scientistComments || "");
+      setSaveMessage("");
+      return;
+    }
+    setSaveMessage("");
     if (order.testName.includes("Malaria")) {
       setFindings("POSITIVE (+++). Numerous trophozoites of Plasmodium falciparum observed.");
       setQuantitative("3+ (Heavy parasitemia, ~25,000 parasites/uL)");
@@ -104,12 +114,27 @@ export function LabWorkstation({
     }
   };
 
+  const handleSaveLabDraft = async () => {
+    if (!selectedPatient || !selectedOrderId) return;
+    setSubmitting(true);
+    const saved = await saveLabOrderDraft(
+      selectedPatient.id,
+      selectedOrderId,
+      findings,
+      quantitative,
+      refRange,
+      comments
+    );
+    setSubmitting(false);
+    setSaveMessage(saved ? "Results added to the patient record. The test remains in the MLS queue." : "The results could not be added. Your entries are still here; try again.");
+  };
+
   const handleCompleteLab = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedPatient || !selectedOrderId) return;
 
     setSubmitting(true);
-    await completeLabOrder(
+    const saved = await completeLabOrder(
       selectedPatient.id,
       selectedOrderId,
       findings,
@@ -120,11 +145,16 @@ export function LabWorkstation({
       routingReason
     );
     setSubmitting(false);
+    if (!saved) {
+      setSaveMessage("Could not publish the result. Your entries are still here; try again.");
+      return;
+    }
 
     // Result sent: clear the form and the screen
     resetForm();
     setSelectedPatientId("");
     setMobileView("queue");
+    setSaveMessage("");
   };
 
   return (
@@ -416,6 +446,15 @@ export function LabWorkstation({
                   </div>
 
                   <div className="flex justify-end pt-2 border-t border-paper-border">
+                    {saveMessage && <p role="status" className="mr-auto self-center text-[11px] text-charcoal-muted">{saveMessage}</p>}
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => void handleSaveLabDraft()}
+                      className="px-4 py-2.5 bg-white hover:bg-paper-warm text-charcoal text-xs font-semibold border border-paper-border disabled:opacity-50"
+                    >
+                      {submitting ? "Adding..." : "Add Results to Record"}
+                    </button>
                     <button
                       type="submit"
                       disabled={submitting}

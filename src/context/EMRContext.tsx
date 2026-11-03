@@ -38,10 +38,10 @@ interface EMRContextType {
     labOrders: Omit<LabOrder, "id" | "timestampOrdered" | "doctorName" | "status">[],
     radiologyOrders: Omit<RadiologyOrder, "id" | "timestampOrdered" | "doctorName" | "status">[],
     medications: Omit<MedicationAdministration, "id" | "timestampOrdered" | "doctorName" | "status">[],
-    action: "save" | "route" | "complete",
+    action: "save" | "add" | "route" | "complete",
     routeToDepts: Department[],
     routingReason?: string
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   completeLabOrder: (
     patientId: string,
     orderId: string,
@@ -51,7 +51,15 @@ interface EMRContextType {
     scientistComments?: string,
     routeToDept?: Department,
     routingReason?: string
-  ) => Promise<void>;
+  ) => Promise<boolean>;
+  saveLabOrderDraft: (
+    patientId: string,
+    orderId: string,
+    resultFindings: string,
+    quantitativeValue?: string,
+    referenceRange?: string,
+    scientistComments?: string
+  ) => Promise<boolean>;
   completeRadiologyOrder: (
     patientId: string,
     orderId: string,
@@ -59,7 +67,13 @@ interface EMRContextType {
     impression: string,
     routeToDept?: Department,
     routingReason?: string
-  ) => Promise<void>;
+  ) => Promise<boolean>;
+  saveRadiologyOrderDraft: (
+    patientId: string,
+    orderId: string,
+    findingsReport: string,
+    impression: string
+  ) => Promise<boolean>;
   administerMedication: (
     patientId: string,
     medId: string,
@@ -298,23 +312,20 @@ export function EMRProvider({ children }: { children: ReactNode }) {
     }
   }, [patients]);
 
-  const savePatientToRemote = async (updatedPatient: Patient) => {
-    // Optimistic local update
-    setPatients((prev) => {
-      const next = prev.map((p) => (p.id === updatedPatient.id ? updatedPatient : p));
-      if (!isLive) {
+  const savePatientToRemote = async (updatedPatient: Patient): Promise<boolean> => {
+    if (!isLive) {
+      setPatients((prev) => {
+        const next = prev.map((p) => (p.id === updatedPatient.id ? updatedPatient : p));
         try {
           localStorage.setItem(DEMO_KEY, JSON.stringify(next));
         } catch {
           // ignore
         }
-      }
-      return next;
-    });
+        return next;
+      });
+      return true; // demo mode never talks to the server
+    }
 
-    if (!isLive) return; // demo mode never talks to the server
-
-    recentWrites.current.set(updatedPatient.id, Date.now());
     try {
       const res = await fetch(`/api/patients/${updatedPatient.id}`, {
         method: "PUT",
@@ -323,21 +334,24 @@ export function EMRProvider({ children }: { children: ReactNode }) {
       });
       if (res.status === 401) {
         expireSession();
-        return;
+        return false;
       }
       if (res.status === 409) {
         setSyncError("This class session was closed by the teacher, so your last change was not saved.");
-        return;
+        return false;
       }
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
         setSyncError(j?.message ? `Could not save the last change: ${j.message}` : "The last change could not be saved to the server.");
-        return;
+        return false;
       }
       recentWrites.current.set(updatedPatient.id, Date.now());
+      setPatients((prev) => prev.map((p) => (p.id === updatedPatient.id ? updatedPatient : p)));
       setSyncError(null);
+      return true;
     } catch {
       setSyncError("The last change could not be saved to the server. Check the connection and repeat it.");
+      return false;
     }
   };
 
@@ -460,20 +474,55 @@ export function EMRProvider({ children }: { children: ReactNode }) {
     await savePatientToRemote(updated);
   };
 
+  const saveLabOrderDraft = async (
+    patientId: string,
+    orderId: string,
+    resultFindings: string,
+    quantitativeValue?: string,
+    referenceRange?: string,
+    scientistComments?: string
+  ): Promise<boolean> => {
+    const patient = patients.find((item) => item.id === patientId);
+    if (!patient) return false;
+    let foundOrder = false;
+    const labOrders = patient.labOrders.map((order) => {
+      if (order.id !== orderId || order.status === "completed") return order;
+      foundOrder = true;
+      return {
+        ...order,
+        status: "in_progress" as const,
+        timestampResultAdded: new Date().toISOString(),
+        scientistName: activeStaffName,
+        resultFindings,
+        quantitativeValue,
+        referenceRange,
+        scientistComments,
+      };
+    });
+    if (!foundOrder) return false;
+    return await savePatientToRemote({
+      ...patient,
+      labOrders,
+      lastUpdated: new Date().toISOString(),
+    });
+  };
+
   const saveDoctorConsultation = async (
     patientId: string,
     notes: Omit<DoctorNote, "id" | "timestamp" | "doctorName">,
     newLabOrders: Omit<LabOrder, "id" | "timestampOrdered" | "doctorName" | "status">[],
     newRadiologyOrders: Omit<RadiologyOrder, "id" | "timestampOrdered" | "doctorName" | "status">[],
     newMedications: Omit<MedicationAdministration, "id" | "timestampOrdered" | "doctorName" | "status">[],
-    action: "save" | "route" | "complete",
+    action: "save" | "add" | "route" | "complete",
     routeToDepts: Department[],
     routingReason?: string
   ) => {
     const p = patients.find((pat) => pat.id === patientId);
-    if (!p) return;
+    if (!p) return false;
 
-    const existingDraft = p.doctorNotes.find((note) => note.status === "saved");
+    const existingDraft = action === "add"
+      ? undefined
+      : p.doctorNotes.find((note) => note.status === "saved");
     const noteTimestamp = new Date().toISOString();
     const newNote: DoctorNote = {
       ...notes,
@@ -507,9 +556,9 @@ export function EMRProvider({ children }: { children: ReactNode }) {
       status: "pending",
     }));
 
-    const target = action === "save" ? "CONSULTATION" : action === "complete" ? "DISCHARGED" : routeToDepts[0] || p.currentDepartment;
-    const defReason = action === "save"
-      ? "Consultation documentation saved; patient remains in the consultation queue."
+    const target = action === "save" || action === "add" ? "CONSULTATION" : action === "complete" ? "DISCHARGED" : routeToDepts[0] || p.currentDepartment;
+    const defReason = action === "save" || action === "add"
+      ? "Consultation documentation added; patient remains in the consultation queue."
       : action === "complete"
         ? "Consultation completed and closed by the physician."
         : routingReason || "Doctor consultation routed.";
@@ -533,12 +582,40 @@ export function EMRProvider({ children }: { children: ReactNode }) {
       radiologyOrders: [...p.radiologyOrders, ...createdRads],
       medications: [...p.medications, ...createdMeds],
       currentDepartment: target,
-      status: action === "save" ? p.status : target === "DISCHARGED" ? "Discharged" : "Active",
+      status: action === "save" || action === "add" ? p.status : target === "DISCHARGED" ? "Discharged" : "Active",
       routingHistory: [...p.routingHistory, ...routingEvents],
       lastUpdated: new Date().toISOString(),
     };
 
-    await savePatientToRemote(updated);
+    return await savePatientToRemote(updated);
+  };
+
+  const saveRadiologyOrderDraft = async (
+    patientId: string,
+    orderId: string,
+    findingsReport: string,
+    impression: string
+  ): Promise<boolean> => {
+    const patient = patients.find((item) => item.id === patientId);
+    if (!patient) return false;
+    let foundOrder = false;
+    const radiologyOrders = patient.radiologyOrders.map((order) => {
+      if (order.id !== orderId || order.status === "completed") return order;
+      foundOrder = true;
+      return {
+        ...order,
+        timestampResultAdded: new Date().toISOString(),
+        radiographerName: activeStaffName,
+        findingsReport,
+        impression,
+      };
+    });
+    if (!foundOrder) return false;
+    return await savePatientToRemote({
+      ...patient,
+      radiologyOrders,
+      lastUpdated: new Date().toISOString(),
+    });
   };
 
   const completeLabOrder = async (
@@ -552,7 +629,7 @@ export function EMRProvider({ children }: { children: ReactNode }) {
     routingReason: string = "Laboratory test finalized; specimen reports routed back to Physician."
   ) => {
     const p = patients.find((pat) => pat.id === patientId);
-    if (!p) return;
+    if (!p) return false;
 
     const updatedOrders = p.labOrders.map((lo) => {
       if (lo.id === orderId) {
@@ -588,7 +665,7 @@ export function EMRProvider({ children }: { children: ReactNode }) {
       lastUpdated: new Date().toISOString(),
     };
 
-    await savePatientToRemote(updated);
+    return await savePatientToRemote(updated);
   };
 
   const completeRadiologyOrder = async (
@@ -600,7 +677,7 @@ export function EMRProvider({ children }: { children: ReactNode }) {
     routingReason: string = "Radiological scan evaluated; imaging findings returned to Physician."
   ) => {
     const p = patients.find((pat) => pat.id === patientId);
-    if (!p) return;
+    if (!p) return false;
 
     const updatedRads = p.radiologyOrders.map((ro) => {
       if (ro.id === orderId) {
@@ -634,7 +711,7 @@ export function EMRProvider({ children }: { children: ReactNode }) {
       lastUpdated: new Date().toISOString(),
     };
 
-    await savePatientToRemote(updated);
+    return await savePatientToRemote(updated);
   };
 
   const administerMedication = async (
@@ -843,7 +920,9 @@ export function EMRProvider({ children }: { children: ReactNode }) {
         recordVitals,
         saveDoctorConsultation,
         completeLabOrder,
+        saveLabOrderDraft,
         completeRadiologyOrder,
+        saveRadiologyOrderDraft,
         administerMedication,
         transferPatient,
         dischargePatient,

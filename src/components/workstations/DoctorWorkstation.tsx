@@ -216,7 +216,7 @@ export function DoctorWorkstation({
     includeDestination("TREATMENT");
   };
 
-  const handleSubmitConsult = async (action: "save" | "route" | "complete") => {
+  const handleSubmitConsult = async (action: "save" | "add" | "route" | "complete") => {
     if (!selectedPatient) return;
 
     const missingDefinitive = !!definitiveDx.trim() && !definitiveIcd;
@@ -227,7 +227,7 @@ export function DoctorWorkstation({
       ...(radiologyOrders.length ? ["RADIOLOGY" as Department] : []),
       ...(medications.length ? ["TREATMENT" as Department] : []),
     ];
-    if (requestedDestinations.some((department) => !targetDepts.includes(department))) {
+    if (action !== "add" && requestedDestinations.some((department) => !targetDepts.includes(department))) {
       setImagingError("Select every service that has a new order before saving or routing.");
       return;
     }
@@ -250,7 +250,7 @@ export function DoctorWorkstation({
     setImagingError("");
 
     setSubmitting(true);
-    await saveDoctorConsultation(
+    const saved = await saveDoctorConsultation(
       selectedPatient.id,
       {
         historyOfPresentIllness: hpi || "Patient reviewed in consultation room.",
@@ -260,20 +260,23 @@ export function DoctorWorkstation({
         definitiveIcd10: definitiveIcd || undefined,
         clinicalPlan: clinicalPlan || "Continue diagnostic & therapeutic steps as ordered.",
       },
-      labOrders,
-      radiologyOrders,
-      medications,
+      action === "add" ? [] : labOrders,
+      action === "add" ? [] : radiologyOrders,
+      action === "add" ? [] : medications,
       action,
       targetDepts,
       routingReason
     );
     setSubmitting(false);
+    if (!saved) return;
 
     if (action === "save") {
       setLabOrders([]);
       setRadiologyOrders([]);
       setMedications([]);
       setTargetDepts([]);
+    } else if (action === "add") {
+      resetForm();
     } else {
       resetForm();
       setSelectedPatientId("");
@@ -852,7 +855,15 @@ export function DoctorWorkstation({
                     onClick={() => void handleSubmitConsult("save")}
                     className="px-4 py-2.5 bg-white hover:bg-paper-warm text-charcoal text-xs font-semibold border border-paper-border disabled:opacity-50"
                   >
-                    Save
+                    Save Draft
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => void handleSubmitConsult("add")}
+                    className="px-4 py-2.5 bg-sky-700 hover:bg-sky-800 text-white text-xs font-semibold border border-sky-800 disabled:opacity-50"
+                  >
+                    Add Note to Record
                   </button>
                   <button
                     type="button"

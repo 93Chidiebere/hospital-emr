@@ -86,6 +86,7 @@ export interface LabOrder {
   clinicalIndication: string;
   status: "pending" | "in_progress" | "completed";
   timestampCompleted?: string;
+  timestampResultAdded?: string;
   scientistName?: string;
   resultFindings?: string;
   quantitativeValue?: string;
@@ -101,6 +102,7 @@ export interface RadiologyOrder {
   indication: string;
   status: "pending" | "completed";
   timestampCompleted?: string;
+  timestampResultAdded?: string;
   radiographerName?: string;
   findingsReport?: string;
   impression?: string;
