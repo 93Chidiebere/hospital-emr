@@ -51,6 +51,7 @@ interface StudentRow {
   id: string;
   fullName: string;
   role: string;
+  email?: string | null;
   sessionRole?: string | null;
   createdAt: string;
   lastLoginAt: string | null;
@@ -448,6 +449,7 @@ export default function ReportsPage() {
                     <thead>
                       <tr className="text-left text-[11px] uppercase font-mono text-slate-600 border-b border-slate-200">
                         <th scope="col" className="py-1.5 pr-2">Name</th>
+                        <th scope="col" className="py-1.5 pr-2">Email</th>
                         <th scope="col" className="py-1.5 pr-2">Station this session</th>
                         <th scope="col" className="py-1.5 pr-2">Registered</th>
                         <th scope="col" className="py-1.5 pr-2">Last sign-in</th>
@@ -461,6 +463,7 @@ export default function ReportsPage() {
                             {st.fullName}
                             {st.locked && <span className="ml-2 text-[10px] font-mono bg-red-100 text-red-700 px-1.5 py-0.5">LOCKED</span>}
                           </td>
+                          <td className="py-1.5 pr-2">{st.email || <span className="text-slate-500">Not provided</span>}</td>
                           <td className="py-1.5 pr-2">
                             {st.sessionRole ? (
                               <span className="font-bold">{HOSPITAL_ROLES.find((r) => r.id === st.sessionRole)?.title ?? st.sessionRole}</span>

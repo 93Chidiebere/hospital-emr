@@ -141,7 +141,7 @@ export async function updateStudentEmail(userId: string, rawEmail: string): Prom
 export async function listStudents(): Promise<StudentRecord[]> {
   const c = await db();
   const rs = await c.execute(
-    `SELECT u.id, u.full_name, u.role, u.created_at, u.last_login_at, u.locked_until,
+    `SELECT u.id, u.full_name, u.role, u.email, u.created_at, u.last_login_at, u.locked_until,
             (SELECT sr.role FROM session_roles sr
                WHERE sr.user_id = u.id
                  AND sr.session_id = (SELECT id FROM sessions WHERE status = 'active' ORDER BY created_at DESC LIMIT 1)) AS session_role
@@ -153,6 +153,7 @@ export async function listStudents(): Promise<StudentRecord[]> {
       id: str(row.id),
       fullName: str(row.full_name),
       role: str(row.role),
+      email: row.email ? str(row.email) : null,
       sessionRole: row.session_role ? str(row.session_role) : null,
       createdAt: str(row.created_at),
       lastLoginAt: row.last_login_at ? str(row.last_login_at) : null,
@@ -269,15 +270,16 @@ export async function loadNameResolver(): Promise<(key: string) => string | unde
 export async function exportStudentsCsv(): Promise<string> {
   const c = await db();
   const rs = await c.execute(
-    `SELECT u.full_name, u.role, u.created_at, u.last_login_at,
+    `SELECT u.full_name, u.email, u.role, u.created_at, u.last_login_at,
             (SELECT group_concat(a.former_name, '; ') FROM user_aliases a WHERE a.user_id = u.id) AS former_names
        FROM users u ORDER BY u.created_at`
   );
-  const columns = ["full_name", "former_names", "registered_station", "created_at", "last_login_at"];
+  const columns = ["full_name", "email", "former_names", "registered_station", "created_at", "last_login_at"];
   const rows = rs.rows.map((r) => {
     const row = r as unknown as Row;
     return {
       full_name: row.full_name,
+      email: row.email,
       former_names: row.former_names,
       registered_station: row.role,
       created_at: row.created_at,
